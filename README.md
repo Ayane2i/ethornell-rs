@@ -7,7 +7,7 @@
     <td width="50%" align="center">
       <img src="./images/desktop-title.jpg" width="100%"><br>
       <b>Desktop</b><br>
-      <sub>千の刃濤、桃花染の皇姫 体験版 (BGI 1.622), title screen.</sub>
+      <sub>千の刃濤、桃花染の皇姫 体験版 (BGI 1.622), title screen.</sub> 
     </td>
     <td width="50%" align="center">
       <img src="./images/desktop-scene.jpg" width="100%"><br>
