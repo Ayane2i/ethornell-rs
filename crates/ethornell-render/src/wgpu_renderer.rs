@@ -939,7 +939,9 @@ impl<'w> Renderer<'w> {
                     clip,
                     ..
                 } => {
-                    FontProvider::require_coverage(&self.font, &text)?;
+                    if let Err(error) = FontProvider::require_coverage(&self.font, &text) {
+                        tracing::warn!(%error, "text font lacks glyphs; drawing the missing cells blank");
+                    }
                     let key = TextCacheKey::new(&text, size, line_height, color, &styles, glow);
                     active_text_keys.insert(key.clone());
                     let handle = if let Some(handle) = self.text_cache.get(&key).cloned() {
