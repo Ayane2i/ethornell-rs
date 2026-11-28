@@ -241,7 +241,17 @@ impl HostRuntime {
                 ethornell_render::FontProvider::load_bytes(bytes, config.font_face_index)?
             }
             (None, Some(path)) => {
-                ethornell_render::FontProvider::load_file(path, config.font_face_index)?
+                match ethornell_render::FontProvider::load_file(path, config.font_face_index) {
+                    Ok(font) => font,
+                    Err(error) => {
+                        tracing::warn!(?path, face = config.font_face_index, %error, "configured text font unusable; trying game and system fonts");
+                        let required = if config.gbk { "A日本語中文简体繁體" } else { "A日本語中文" };
+                        match file_policy::scope(&policy, || game_font::load(&policy.resource, required)) {
+                            Some(font) => font,
+                            None => ethornell_render::FontProvider::load_system_for_text(required)?,
+                        }
+                    }
+                }
             }
             (None, None) => {
                 let required = if config.gbk { "A日本語中文简体繁體" } else { "A日本語中文" };

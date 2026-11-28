@@ -147,7 +147,12 @@ fn redact_class(message: &str) -> String {
     } else if message.contains("denied") || message.contains("roots") {
         "filesystem policy denied operation".into()
     } else if message.contains("font") {
-        "CJK font unavailable or invalid".into()
+        // Keep the bounded reason so a font failure can be diagnosed from the
+        // device dialog. Other classes stay exactly as before.
+        let mut text = String::from("CJK font unavailable or invalid [");
+        text.extend(message.chars().take(180));
+        text.push(']');
+        text
     } else if message.contains("surface")
         || message.contains("wgpu")
         || message.contains("adapter")
