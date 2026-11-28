@@ -501,53 +501,71 @@ impl FilePolicy {
             // links. A replaced ancestor cannot redirect the subsequent open.
             let absolute = path.canonicalize().map_err(|e|policy_error(stage,e))?;
             let expected = std::fs::metadata(&absolute).map_err(|e|policy_error(stage+1,e))?;
-            // Android's /data and /data/user/0 can be execute-only to an app.
-            // O_RDONLY would require unrelated ancestor listing permission.
-            // O_PATH retains only traversal capability; nofollow still rejects
-            // a substituted symlink at every component. Only the final root is
-            // reopened O_RDONLY to prove/read its actual directory contents.
-            #[cfg(any(target_os="android", target_os="linux"))]
-            let ancestor_mode = libc::O_PATH;
-            #[cfg(not(any(target_os="android", target_os="linux")))]
-            let ancestor_mode = libc::O_RDONLY;
-            let mut dir = std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(ancestor_mode | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open("/").map_err(|e|policy_error(stage+2,e))?;
-            let mut normalized = PathBuf::from("/");
-            for component in absolute.components() {
-                match component {
-                    Component::RootDir | Component::CurDir => {}
-                    Component::Normal(part) => {
-                        let c = CString::new(part.as_bytes())?;
-                        let fd = unsafe {
-                            libc::openat(
-                                dir.as_raw_fd(),
-                                c.as_ptr(),
-                                ancestor_mode
-                                    | libc::O_DIRECTORY
-                                    | libc::O_NOFOLLOW
-                                    | libc::O_CLOEXEC,
-                            )
-                        };
-                        if fd < 0 {
-                            return Err(policy_error(stage+3, io::Error::last_os_error()));
-                        }
-                        dir = unsafe { std::fs::File::from_raw_fd(fd) };
-                        normalized.push(part);
-                    }
-                    _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+
+            // Darwin has no O_PATH, and the iOS sandbox does not let an app
+            // open a container's ancestors for reading, so an Apple host opens
+            // the resolved path in one call: path resolution needs only search
+            // permission on the ancestors, while O_NOFOLLOW_ANY still rejects a
+            // symlink at any component.
+            #[cfg(target_vendor = "apple")]
+            {
+                const O_NOFOLLOW_ANY: libc::c_int = 0x2000_0000;
+                let dir = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(O_NOFOLLOW_ANY | libc::O_DIRECTORY | libc::O_CLOEXEC)
+                    .open(&absolute)
+                    .map_err(|e| policy_error(stage + 3, e))?;
+                let bound = dir.metadata().map_err(|e| policy_error(stage + 5, e))?;
+                if !bound.is_dir() || (bound.dev(), bound.ino()) != (expected.dev(), expected.ino()) {
+                    return Err(policy_error(stage + 6, io::Error::from(io::ErrorKind::PermissionDenied)));
                 }
+                Ok((absolute, dir))
             }
-            let dot = CString::new(".").unwrap();
-            let fd = unsafe {libc::openat(dir.as_raw_fd(),dot.as_ptr(),libc::O_RDONLY|libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC)};
-            if fd<0 {return Err(policy_error(stage+4,io::Error::last_os_error()));}
-            let dir = unsafe {std::fs::File::from_raw_fd(fd)};
-            let bound = dir.metadata().map_err(|e|policy_error(stage+5,e))?;
-            if !bound.is_dir() || (bound.dev(),bound.ino()) != (expected.dev(),expected.ino()) {
-                return Err(policy_error(stage+6,io::Error::from(io::ErrorKind::PermissionDenied)));
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                #[cfg(any(target_os="android", target_os="linux"))]
+                let ancestor_mode = libc::O_PATH;
+                #[cfg(not(any(target_os="android", target_os="linux")))]
+                let ancestor_mode = libc::O_RDONLY;
+                let mut dir = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(ancestor_mode | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                    .open("/").map_err(|e|policy_error(stage+2,e))?;
+                let mut normalized = PathBuf::from("/");
+                for component in absolute.components() {
+                    match component {
+                        Component::RootDir | Component::CurDir => {}
+                        Component::Normal(part) => {
+                            let c = CString::new(part.as_bytes())?;
+                            let fd = unsafe {
+                                libc::openat(
+                                    dir.as_raw_fd(),
+                                    c.as_ptr(),
+                                    ancestor_mode
+                                        | libc::O_DIRECTORY
+                                        | libc::O_NOFOLLOW
+                                        | libc::O_CLOEXEC,
+                                )
+                            };
+                            if fd < 0 {
+                                return Err(policy_error(stage+3, io::Error::last_os_error()));
+                            }
+                            dir = unsafe { std::fs::File::from_raw_fd(fd) };
+                            normalized.push(part);
+                        }
+                        _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+                    }
+                }
+                let dot = CString::new(".").unwrap();
+                let fd = unsafe {libc::openat(dir.as_raw_fd(),dot.as_ptr(),libc::O_RDONLY|libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC)};
+                if fd<0 {return Err(policy_error(stage+4,io::Error::last_os_error()));}
+                let dir = unsafe {std::fs::File::from_raw_fd(fd)};
+                let bound = dir.metadata().map_err(|e|policy_error(stage+5,e))?;
+                if !bound.is_dir() || (bound.dev(),bound.ino()) != (expected.dev(),expected.ino()) {
+                    return Err(policy_error(stage+6,io::Error::from(io::ErrorKind::PermissionDenied)));
+                }
+                Ok((normalized, dir))
             }
-            Ok((normalized, dir))
         }
         let (resource, resource_dir) = open_root(resource,101)?;
         let (user, user_dir) = open_root(user,111)?;
