@@ -1,4 +1,4 @@
-﻿//! A host-owned session: no window event loop, no process-global environment
+//! A host-owned session: no window event loop, no process-global environment
 //! mutation, and no Send/Sync promises for VM/Ruffle/GPU state.
 use super::*;
 use ab_glyph::FontArc;
@@ -246,7 +246,7 @@ impl HostRuntime {
                 // covers the Japanese system strings the patch left alone.
                 // Prefer it when it covers the session's script; the host
                 // default is only a fallback.
-                let required = if config.gbk { "A鏃ユ湰瑾炰腑鏂囩畝浣撶箒楂? } else { "A鏃ユ湰瑾炰腑鏂? };
+                let required = if config.gbk { "A日本語中文简体繁體" } else { "A日本語中文" };
                 let game = file_policy::scope(&policy, || game_font::load(&policy.resource, required));
                 match game {
                     Some(font) => font,
@@ -268,7 +268,7 @@ impl HostRuntime {
                 }
             }
             (None, None) => {
-                let required = if config.gbk { "A鏃ユ湰瑾炰腑鏂囩畝浣撶箒楂? } else { "A鏃ユ湰瑾炰腑鏂? };
+                let required = if config.gbk { "A日本語中文简体繁體" } else { "A日本語中文" };
                 match file_policy::scope(&policy, || game_font::load(&policy.resource, required)) {
                     Some(font) => font,
                     None => ethornell_render::FontProvider::load_system_for_text_preferring(
@@ -1309,7 +1309,7 @@ mod tests {
                     if snapshot::take_missing_glyphs() {return Err(EthornellError::Other("font missing glyph in restricted sample".into()));}
                     if host.runtime.api.quit_requested {return Err(EthornellError::Other(format!("sample requested exit frame={frame}")));}
                     if let Some(event)=host.runtime.api.host.events.iter().find(|e|e.kind==2) {
-                        let save_failure=event.text.contains("淇濆瓨") || event.text.contains("鏇搞亶杈笺伩");
+                        let save_failure=event.text.contains("保存") || event.text.contains("書き込み");
                         return Err(EthornellError::Other(format!("restricted sample blocked host_request frame={frame} save_failure={save_failure} opcode={:?} user_files={:?}",host.runtime.api.last_native_call,host.policy.enumerate("*",true,0,false).unwrap_or_default())));
                     }
                     if frame%300==0 {if let Some(r)=report.last_report.as_ref(){eprintln!("local-only restricted frame={frame} program={} pc={} stop={:?} procedure={:?} native={:?} usage={:?}",r.program,r.pc,r.stop_reason,r.thread.current_procedure,host.runtime.api.last_native_call,host.runtime.vm.resource_usage());}}
