@@ -787,9 +787,10 @@ impl HostRuntime {
             return Err(EthornellError::Other(error));
         }
         if snapshot::take_missing_glyphs() {
-            return Err(EthornellError::Other(
-                "font lacks required CPU bitmap/text glyphs".into(),
-            ));
+            // A face can lack one glyph for a single styled run (a full-width
+            // symbol on the save screen, for example). Draw that cell blank
+            // instead of ending the session.
+            tracing::warn!("text font lacks a glyph for CPU bitmap text; drawing it blank");
         }
         if let Some(message) = self.runtime.api.host.fatal.take() {
             return Err(EthornellError::Other(message));

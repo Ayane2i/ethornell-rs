@@ -1480,7 +1480,10 @@ fn native_mixer_volume(factors: [u8; 4]) -> f64 {
     }
     let deficit = deficits.into_iter().sum::<u32>();
     let attenuation = ((f64::from(deficit) / 2.666_666_66) as i32).clamp(0, 128);
-    f64::from(128 - attenuation) / 128.0
+    // The composed value is a decibel attenuation: the target hands it to
+    // DirectSound's centibel volume. Convert it to a linear amplitude, or a
+    // mid slider (24 dB down) stays only ~2 dB down and sounds unchanged.
+    f64::powf(10.0, -f64::from(attenuation) / 20.0)
 }
 
 fn native_audio_fixed(value: i32) -> f64 {
