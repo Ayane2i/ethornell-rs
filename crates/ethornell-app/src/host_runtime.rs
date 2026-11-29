@@ -241,28 +241,30 @@ impl HostRuntime {
                 ethornell_render::FontProvider::load_bytes(bytes, config.font_face_index)?
             }
             (None, Some(path)) => {
-                // A host-selected face must also cover the session's script:
-                // a collection index can name a Latin-only face, and a face
-                // that does not cover the game text would render blank runs.
+                // The face the game ships is the one its text was authored and
+                // translated against: a Chinese patch ships a face that also
+                // covers the Japanese system strings the patch left alone.
+                // Prefer it when it covers the session's script; the host
+                // default is only a fallback.
                 let required = if config.gbk { "A日本語中文简体繁體" } else { "A日本語中文" };
-                let configured = ethornell_render::FontProvider::load_file(path, config.font_face_index).ok();
-                match configured {
-                    Some(font)
-                        if ethornell_render::FontProvider::missing_glyphs(&font, required).is_empty() =>
-                    {
-                        font
-                    }
-                    other => {
-                        if other.is_some() {
-                            tracing::warn!(?path, face = config.font_face_index, "configured text font lacks required glyphs; trying game and system fonts");
-                        } else {
-                            tracing::warn!(?path, face = config.font_face_index, "configured text font unusable; trying game and system fonts");
+                let game = file_policy::scope(&policy, || game_font::load(&policy.resource, required));
+                match game {
+                    Some(font) => font,
+                    None => match ethornell_render::FontProvider::load_file(path, config.font_face_index) {
+                        Ok(font)
+                            if ethornell_render::FontProvider::missing_glyphs(&font, required).is_empty() =>
+                        {
+                            font
                         }
-                        match file_policy::scope(&policy, || game_font::load(&policy.resource, required)) {
-                            Some(font) => font,
-                            None => ethornell_render::FontProvider::load_system_for_text(required)?,
+                        loaded => {
+                            if loaded.is_some() {
+                                tracing::warn!(?path, face = config.font_face_index, "configured text font lacks required glyphs; using system fonts");
+                            } else {
+                                tracing::warn!(?path, face = config.font_face_index, "configured text font unusable; using system fonts");
+                            }
+                            ethornell_render::FontProvider::load_system_for_text(required)?
                         }
-                    }
+                    },
                 }
             }
             (None, None) => {
